@@ -435,6 +435,7 @@ def index_shortcut_commands(shortcuts_dirs: list[str]) -> dict[str, dict]:
                 "executable": "",
                 "arguments": "",
                 "detach": False,
+                "shortcut": True,
             }
     return commands
 
@@ -548,8 +549,11 @@ def load_config(config_path: Path) -> dict:
     return {"commands": commands, "defaults": defaults}
 
 
-def list_command_names(cfg: dict) -> list[str]:
-    return sorted(cfg["commands"].keys())
+def list_command_names(cfg: dict, include_shortcuts: bool = True) -> list[str]:
+    names = cfg["commands"].keys()
+    if not include_shortcuts:
+        names = [n for n in names if not cfg["commands"][n].get("shortcut")]
+    return sorted(names)
 
 
 def list_param_names(cfg: dict, cmd_name: str) -> list[str]:
@@ -967,7 +971,7 @@ def run_interactive_line(cfg: dict, line: str) -> tuple[bool, str]:
         return True, ""
     if stripped == "list":
         lines_out: list[str] = []
-        for c in list_command_names(cfg):
+        for c in list_command_names(cfg, include_shortcuts=False):
             desc = cfg["commands"].get(c, {}).get("description", "")
             lines_out.append(f" - {c}: {desc}" if desc else f" - {c}")
         return True, "Comandos disponibles:\n" + "\n".join(lines_out) + "\n"
@@ -1373,7 +1377,7 @@ def main(
 
     if list_commands:
         click.echo("Comandos disponibles:")
-        for c in list_command_names(cfg):
+        for c in list_command_names(cfg, include_shortcuts=False):
             desc = cfg["commands"].get(c, {}).get("description", "")
             if desc:
                 click.echo(f" - {c}: {desc}")
