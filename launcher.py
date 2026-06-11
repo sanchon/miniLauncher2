@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import unicodedata
 import webbrowser
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -382,6 +383,62 @@ def uninstall_powershell_profile(profile_path: Path) -> int:
     return 0
 
 
+def slugify_shortcut_name(stem: str) -> str:
+    """Convierte el nombre de un acceso directo en un identificador invocable.
+
+    "Google Chrome" -> "google-chrome" ; "SOAP UI 2020" -> "soap-ui-2020".
+    Quita acentos, pasa a minúsculas y colapsa cualquier separador en '-'.
+    """
+    ascii_stem = (
+        unicodedata.normalize("NFKD", stem)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_stem.lower())
+    return re.sub(r"-{2,}", "-", slug).strip("-")
+
+
+def index_shortcut_commands(shortcuts_dirs: list[str]) -> dict[str, dict]:
+    """Indexa los accesos directos ``*.lnk`` de cada carpeta como comandos ``mode=open``.
+
+    Solo tiene efecto en Windows: ``os.startfile`` lanza el ``.lnk`` exactamente
+    como un doble clic (resuelve destino, argumentos y directorio de trabajo).
+    En otros sistemas devuelve un diccionario vacío.
+    """
+    commands: dict[str, dict] = {}
+    if os.name != "nt":
+        return commands
+    used: set[str] = set()
+    for raw_dir in shortcuts_dirs:
+        spec = raw_dir.strip()
+        if not spec:
+            continue
+        base = Path(os.path.expanduser(os.path.expandvars(spec)))
+        if not base.is_dir():
+            continue
+        for lnk in sorted(base.glob("*.lnk"), key=lambda p: p.name.lower()):
+            slug = slugify_shortcut_name(lnk.stem)
+            if not slug:
+                continue
+            name = slug
+            n = 2
+            while name in used:
+                name = f"{slug}-{n}"
+                n += 1
+            used.add(name)
+            commands[name] = {
+                "template": str(lnk.resolve()),
+                "description": f"Acceso directo: {lnk.stem}",
+                "param_order": [],
+                "mode": "open",
+                "params": {},
+                "executable": "",
+                "arguments": "",
+                "detach": False,
+            }
+    return commands
+
+
 def load_config(config_path: Path) -> dict:
     if not config_path.exists():
         raise FileNotFoundError(f"No existe el archivo de configuración: {config_path}")
@@ -393,10 +450,13 @@ def load_config(config_path: Path) -> dict:
         raise ValueError("La configuración INI debe tener al menos una sección de comando.")
 
     defaults = {"browser_executable": "", "browser_arguments": ""}
+    shortcuts_dirs: list[str] = []
     if parser.has_section("mini-launcher"):
         ml = parser["mini-launcher"]
         defaults["browser_executable"] = ml.get("browser_executable", "").strip()
         defaults["browser_arguments"] = ml.get("browser_arguments", "").strip()
+        raw_dirs = ml.get("shortcuts_dir", "")
+        shortcuts_dirs = [x.strip() for x in re.split(r"[\n,]", raw_dirs) if x.strip()]
 
     commands: dict[str, dict] = {}
     for cmd_name in parser.sections():
@@ -473,6 +533,11 @@ def load_config(config_path: Path) -> dict:
             "arguments": arguments_line,
             "detach": detach if mode == "exec" else False,
         }
+
+    # Indexa accesos directos de Windows (.lnk) como comandos mode=open.
+    # Los comandos definidos a mano en el INI tienen prioridad ante colisiones.
+    for name, cmd in index_shortcut_commands(shortcuts_dirs).items():
+        commands.setdefault(name, cmd)
 
     if not commands:
         raise ValueError(

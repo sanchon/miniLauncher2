@@ -24,12 +24,13 @@ En cada sección de comando hace falta **`template`** salvo que `mode` sea **`ex
 
 ## Sección `[mini-launcher]` (opcional)
 
-Configuración **global** que no corresponde a ningún comando. Actualmente solo define el navegador por defecto para los comandos con `mode = browser`.
+Configuración **global** que no corresponde a ningún comando. Define el navegador por defecto para los comandos con `mode = browser` y, en Windows, la(s) carpeta(s) de accesos directos a indexar.
 
 | Clave | Obligatoria | Descripción |
 |--------|-------------|-------------|
 | `browser_executable` | No | Ruta o nombre en `PATH` del navegador a usar cuando un comando `browser` no define su propio `executable` y quieres forzar un navegador concreto. Si está **vacío**, los comandos `browser` usan el navegador predeterminado del sistema (`webbrowser.open`). |
 | `browser_arguments` | No | Línea de argumentos para ese navegador. Usa el marcador **`{url}`** para la URL final (ya construida a partir del `template` y los parámetros). Si está vacío y sí hay `browser_executable` (global o en el comando), se invoca `[ejecutable, url]` sin argumentos intermedios. |
+| `shortcuts_dir` | No | **Solo Windows.** Una o varias carpetas (separadas por **coma** o **salto de línea**) cuyos accesos directos `*.lnk` se indexan al arrancar como comandos `mode = open`. En otros sistemas se ignora. Véase [Indexado de accesos directos](#indexado-de-accesos-directos-windows). |
 
 **Prioridad** respecto a un comando `mode = browser`:
 
@@ -47,6 +48,34 @@ Si hay un ejecutable explícito, el proceso se lanza **en segundo plano** (sin b
 browser_executable = C:\Program Files\Mozilla Firefox\firefox.exe
 browser_arguments = {url}
 ```
+
+---
+
+## Indexado de accesos directos (Windows)
+
+En Windows, la clave **`shortcuts_dir`** de `[mini-launcher]` permite convertir una carpeta de accesos directos (`.lnk`) en comandos invocables, **sin declararlos uno a uno**. Al cargar la configuración, cada `*.lnk` de la(s) carpeta(s) indicada(s) se registra como un comando con **`mode = open`** (se lanza con `os.startfile`, igual que un doble clic: resuelve destino, argumentos, directorio de trabajo e icono).
+
+```ini
+[mini-launcher]
+shortcuts_dir = C:\Users\TU_USUARIO\Desktop\Accesos Directos
+```
+
+Varias carpetas, separadas por coma o salto de línea:
+
+```ini
+[mini-launcher]
+shortcuts_dir = C:\Users\TU_USUARIO\Desktop\Accesos Directos,
+    D:\Apps\Lanzadores
+```
+
+**Reglas:**
+
+- **Nombre del comando:** se deriva del nombre del fichero en **minúsculas-con-guiones** (sin acentos): `Google Chrome.lnk` → `google-chrome`; `SOAP UI 2020.lnk` → `soap-ui-2020`; `Reconexion_Unidades.lnk` → `reconexion-unidades`.
+- **Prioridad:** si un acceso directo genera un nombre que **ya existe** como comando del INI, gana el definido a mano (el `.lnk` se ignora).
+- **Colisiones entre `.lnk`:** si dos accesos directos producen el mismo nombre, al segundo se le añade un sufijo `-2`, `-3`, …
+- **Solo se exploran ficheros `*.lnk`** del primer nivel de cada carpeta (no recursivo).
+- **Multiplataforma:** la clave solo tiene efecto en Windows; en Linux/macOS se ignora (no se generan comandos).
+- Los comandos generados aparecen en `mini-launcher --list`, en el autocompletado y en la shell interactiva como cualquier otro.
 
 ---
 
@@ -333,6 +362,7 @@ Evita caracteres ambiguos en los **valores** de listas separadas por comas si es
 |-------|-------------|-------------------|
 | `browser_executable` | No | Navegador por defecto para `mode = browser` (vacío = sistema). |
 | `browser_arguments` | No | Argumentos con `{url}`; vacío = `[exe, url]`. |
+| `shortcuts_dir` | No | Solo Windows: carpeta(s) de `.lnk` a indexar como comandos `open` (coma o salto de línea). |
 
 ### Sección de cada comando
 

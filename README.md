@@ -77,6 +77,24 @@ Toda la documentación sobre los modos (`shell`, `browser`, `open`, `exec`), par
 
 ---
 
+## Accesos directos de Windows
+
+En Windows puedes indexar una carpeta de accesos directos (`.lnk`) y convertirlos automáticamente en comandos invocables, sin declararlos uno a uno. En la sección `[mini-launcher]` de `commands.ini`:
+
+```ini
+[mini-launcher]
+shortcuts_dir = C:\Users\TU_USUARIO\Desktop\Accesos Directos
+```
+
+- Cada `.lnk` se lanza con `mode = open` (como un doble clic: resuelve destino, argumentos y directorio de trabajo).
+- El nombre del comando se deriva del fichero en **minúsculas-con-guiones**: `Google Chrome.lnk` → `google-chrome`.
+- Si un acceso directo coincide de nombre con un comando definido a mano, **gana el del INI**.
+- Admite varias carpetas separadas por coma o salto de línea. Solo tiene efecto en Windows.
+
+Detalles en [docs/configuracion-ini.md](docs/configuracion-ini.md#indexado-de-accesos-directos-windows).
+
+---
+
 ## Plugin para Zsh / oh-my-zsh
 
 El plugin expone cada comando de `commands.ini` como una función zsh con autocompletado nativo (Tab). Dado que los comandos son personales, el plugin se genera en local a partir de tu propia configuración.
