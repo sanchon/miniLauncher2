@@ -95,6 +95,26 @@ Detalles en [docs/configuracion-ini.md](docs/configuracion-ini.md#indexado-de-ac
 
 ---
 
+## Modo residente (Windows)
+
+Como *Executor*: mini-launcher queda arrancado en segundo plano y **Alt+Espacio** muestra al instante el prompt `l>` (con el mismo Tab, `--param` y `choices`). Al lanzar un comando la ventana se esconde.
+
+```text
+mini-launcher --resident              # arranca el modo residente (se esconde en seguida)
+mini-launcher --install-autostart     # que arranque solo al iniciar sesión
+mini-launcher --uninstall-autostart
+```
+
+- Si lo lanzas desde Windows Terminal se relanza solo en una consola clásica (`conhost`), que es la que se puede mostrar y esconder.
+- Solo hay una instancia: lanzarlo de nuevo muestra la ventana de la que ya está corriendo.
+- **Cuándo se esconde:** los comandos que *abren algo* (`browser`, `open`, accesos directos y `exec` con `detach`) la esconden; los que *muestran algo* (`shell` y `exec` sin `detach`) la dejan visible con su salida. Se cambia por comando con `keep_open = true|false`. Si un comando falla, se queda visible con el error.
+- **Teclas y comandos internos:** `Esc` (o `q`, `exit`) esconde · Alt+Espacio con la ventana visible también la esconde · `reload` vuelve a leer `commands.ini` · `quit-resident` termina el proceso.
+- **Aspecto:** por defecto fuente `CaskaydiaCove NFM` y tema Catppuccin Macchiato. Se configuran en `[mini-launcher]` con `hotkey`, `font`, `font_size`, `theme` y `palette` (véase [docs/configuracion-ini.md](docs/configuracion-ini.md#sección-mini-launcher-opcional)).
+
+Si Alt+Espacio está ocupado (por ejemplo por Executor), la ventana lo avisa: cierra el otro programa o elige otro `hotkey`.
+
+---
+
 ## Plugin para Zsh / oh-my-zsh
 
 El plugin expone cada comando de `commands.ini` como una función zsh con autocompletado nativo (Tab). Dado que los comandos son personales, el plugin se genera en local a partir de tu propia configuración.

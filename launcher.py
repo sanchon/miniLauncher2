@@ -1255,6 +1255,13 @@ def run_interactive_shell(cfg: dict) -> int:
             click.echo(text, nl=False)
 
 
+def _launcher_argv() -> list[str]:
+    """Cómo volver a invocar este launcher: el binario empaquetado o ``python launcher.py``."""
+    if getattr(sys, "frozen", False):
+        return [str(Path(sys.executable).resolve())]
+    return [str(Path(sys.executable).resolve()), str(Path(__file__).resolve())]
+
+
 @click.command(
     context_settings={
         "help_option_names": ["-h", "--help"],
@@ -1326,6 +1333,13 @@ def run_interactive_shell(cfg: dict) -> int:
     is_flag=True,
     help="Instala el plugin en ~/.oh-my-zsh/custom/plugins/mini-launcher/",
 )
+@click.option("--resident", is_flag=True, help="Windows: modo residente, se muestra con un atajo global (Alt+Espacio)")
+@click.option(
+    "--install-autostart",
+    is_flag=True,
+    help="Windows: arranca el modo residente al iniciar sesión (acceso directo en la carpeta Inicio)",
+)
+@click.option("--uninstall-autostart", is_flag=True, help="Windows: elimina el arranque automático del modo residente")
 def main(
     command: str | None,
     params: tuple[str, ...],
@@ -1342,6 +1356,9 @@ def main(
     uninstall_zsh_completion: bool,
     zshrc: str,
     install_omz: bool,
+    resident: bool,
+    install_autostart: bool,
+    uninstall_autostart: bool,
 ) -> None:
     """Launcher CLI configurable."""
     ensure_bundled_files_beside_executable()
@@ -1382,6 +1399,19 @@ def main(
         if code != 0:
             raise SystemExit(code)
 
+    if (resident or install_autostart or uninstall_autostart) and os.name != "nt":
+        raise click.ClickException("El modo residente solo está disponible en Windows.")
+    if install_autostart or uninstall_autostart:
+        import launcher_resident
+        import launcher_win32
+
+        if install_autostart:
+            argv = _launcher_argv()
+            script = Path(argv[1]) if len(argv) > 1 else None
+            raise SystemExit(launcher_resident.install_autostart(
+                launcher_win32, Path(argv[0]), script, Path(config), DEFAULT_CONFIG))
+        raise SystemExit(launcher_resident.uninstall_autostart(launcher_win32))
+
     if (
         install_bash_completion
         or uninstall_bash_completion
@@ -1401,11 +1431,14 @@ def main(
         raise SystemExit(complete_mode(cfg))
 
     if install_omz:
-        if getattr(sys, "frozen", False):
-            launcher_argv = [str(Path(sys.executable).resolve())]
-        else:
-            launcher_argv = [str(Path(sys.executable).resolve()), str(Path(__file__).resolve())]
-        raise SystemExit(install_omz_plugin(cfg, launcher_argv))
+        raise SystemExit(install_omz_plugin(cfg, _launcher_argv()))
+
+    if resident:
+        import launcher_resident
+        import launcher_win32
+
+        argv = _launcher_argv() + ["--resident", "--config", str(Path(config).resolve())]
+        raise SystemExit(launcher_resident.start_resident(cfg, Path(config), argv, launcher_win32))
 
     if list_commands:
         click.echo("Comandos disponibles:")

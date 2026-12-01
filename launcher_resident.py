@@ -5,6 +5,7 @@ esconder la ventana y el bucle). Las llamadas Win32 están en ``launcher_win32``
 bucle recibe como parámetro ``win`` para poder probarlo con un doble.
 """
 import io
+import os
 import re
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -239,3 +240,50 @@ def run_resident(cfg: dict, config_path: Path, win, session_factory=PromptSessio
             text = _reload(state, config_path, session)
         if text:
             print(text, end="" if text.endswith("\n") else "\n")
+
+
+def start_resident(cfg: dict, config_path: Path, argv: list[str], win) -> int:
+    """Punto de entrada de ``--resident``: conhost propio, instancia única y bucle."""
+    if not win.has_own_console_window():
+        # Bajo Windows Terminal no hay ventana que esconder: nos relanzamos en conhost.
+        win.relaunch_in_conhost(argv)
+        return 0
+    guard = win.InstanceGuard()
+    if not guard.is_first():
+        guard.notify_first()
+        return 0
+    guard.on_notify(win.show_window)
+    return run_resident(cfg, config_path, win)
+
+
+AUTOSTART_LNK = "mini-launcher.lnk"
+
+
+def autostart_command(executable: Path, script: Path | None, config: Path, default_config: Path) -> tuple[str, str]:
+    """``(destino, argumentos)`` del acceso directo de Inicio."""
+    conhost = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "conhost.exe"
+    parts = [f'"{executable}"']
+    if script is not None:
+        parts.append(f'"{script}"')
+    parts.append("--resident")
+    if config.resolve() != default_config.resolve():
+        parts.append(f'--config "{config.resolve()}"')
+    return str(conhost), " ".join(parts)
+
+
+def install_autostart(win, executable: Path, script: Path | None, config: Path, default_config: Path) -> int:
+    lnk = win.startup_folder() / AUTOSTART_LNK
+    target, arguments = autostart_command(executable, script, config, default_config)
+    win.create_shortcut(lnk, target, arguments)
+    print(f"Arranque automático instalado: {lnk}")
+    return 0
+
+
+def uninstall_autostart(win) -> int:
+    lnk = win.startup_folder() / AUTOSTART_LNK
+    if not lnk.exists():
+        print(f"No había arranque automático instalado ({lnk}).")
+        return 0
+    lnk.unlink()
+    print(f"Arranque automático eliminado: {lnk}")
+    return 0
