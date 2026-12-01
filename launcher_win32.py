@@ -22,6 +22,7 @@ kernel32.SetEvent.argtypes = [wintypes.HANDLE]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.WaitForSingleObject.restype = wintypes.DWORD
+user32.MonitorFromRect.restype = wintypes.HANDLE
 user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                 ctypes.c_int, ctypes.c_int, wintypes.UINT]
 
@@ -38,6 +39,7 @@ INFINITE = 0xFFFFFFFF
 ASFW_ANY = wintypes.DWORD(-1 & 0xFFFFFFFF)
 WINDOW_WIDTH, WINDOW_HEIGHT = 900, 320
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+MONITOR_DEFAULTTONULL = 0
 
 
 class COORD(ctypes.Structure):
@@ -131,18 +133,59 @@ def apply_palette(colors: list[str]) -> None:
     kernel32.SetConsoleScreenBufferInfoEx(_stdout(), ctypes.byref(info))
 
 
+# Posición y tamaño (x, y, ancho, alto) con que se dejó la ventana al esconderla.
+_saved_rect: tuple[int, int, int, int] | None = None
+
+
+def get_saved_rect() -> tuple[int, int, int, int] | None:
+    return _saved_rect
+
+
+def set_saved_rect(rect: tuple[int, int, int, int] | None) -> None:
+    global _saved_rect
+    _saved_rect = tuple(rect) if rect else None
+
+
+def _current_rect() -> tuple[int, int, int, int] | None:
+    hwnd = _hwnd()
+    if user32.IsIconic(hwnd) or not user32.IsWindowVisible(hwnd):
+        return None
+    r = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
+def _rect_on_some_monitor(rect: tuple[int, int, int, int]) -> bool:
+    x, y, w, h = rect
+    r = wintypes.RECT(x, y, x + w, y + h)
+    return bool(user32.MonitorFromRect(ctypes.byref(r), MONITOR_DEFAULTTONULL))
+
+
 def show_window() -> None:
     hwnd = _hwnd()
     # Si arrancó minimizada (acceso directo de Inicio), SW_SHOW la dejaría minimizada.
     user32.ShowWindow(hwnd, SW_RESTORE if user32.IsIconic(hwnd) else SW_SHOW)
-    screen_w, screen_h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-    user32.SetWindowPos(hwnd, HWND_TOPMOST, (screen_w - WINDOW_WIDTH) // 2, screen_h // 5,
-                        WINDOW_WIDTH, WINDOW_HEIGHT, SWP_SHOWWINDOW)
+    if _saved_rect and _rect_on_some_monitor(_saved_rect):
+        x, y, w, h = _saved_rect
+    else:
+        screen_w, screen_h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+        x, y, w, h = (screen_w - WINDOW_WIDTH) // 2, screen_h // 5, WINDOW_WIDTH, WINDOW_HEIGHT
+    user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW)
     user32.SetForegroundWindow(hwnd)
 
 
 def hide_window() -> None:
+    rect = _current_rect()
+    if rect:
+        set_saved_rect(rect)
     user32.ShowWindow(_hwnd(), SW_HIDE)
+
+
+def current_font_size() -> int:
+    font = CONSOLE_FONT_INFOEX()
+    font.cbSize = ctypes.sizeof(font)
+    kernel32.GetCurrentConsoleFontEx(_stdout(), False, ctypes.byref(font))
+    return font.dwFontSize.Y
 
 
 def is_window_visible() -> bool:

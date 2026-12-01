@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from launcher_resident import run_resident
+from launcher_resident import load_window_state, run_resident, save_window_state
 
 
 class FakeListener:
@@ -23,6 +23,9 @@ class FakeWin:
         self.hotkey_ok = hotkey_ok
         self.visible = visible
         self.listener = None
+        self.saved_rect = None
+        self.font_px = None
+        self.rect_al_esconder = (5, 6, 700, 200)
         win = self
 
         class _Listener(FakeListener):
@@ -39,7 +42,17 @@ class FakeWin:
 
     def apply_font(self, face, px):
         self.calls.append("apply_font")
+        self.font_px = px
         return self.applied_font or face
+
+    def current_font_size(self):
+        return self.font_px
+
+    def get_saved_rect(self):
+        return self.saved_rect
+
+    def set_saved_rect(self, rect):
+        self.saved_rect = rect
 
     def show_window(self):
         self.calls.append("show_window")
@@ -47,6 +60,8 @@ class FakeWin:
 
     def hide_window(self):
         self.calls.append("hide_window")
+        if self.visible:
+            self.saved_rect = self.rect_al_esconder
         self.visible = False
 
     def is_window_visible(self):
@@ -86,7 +101,7 @@ def sesion(lines):
 
 def test_arranque_esconde_ventana(cfg, ini_path):
     win = FakeWin()
-    assert run_resident(cfg, ini_path, win, sesion([])) == 0
+    assert run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=win, session_factory=sesion([])) == 0
     assert win.calls[:3] == ["enable_vt", "apply_palette", "apply_font"]
     assert "hide_window" in win.calls
 
@@ -94,7 +109,7 @@ def test_arranque_esconde_ventana(cfg, ini_path):
 def test_atajo_ocupado_avisa_y_sale_1(cfg, ini_path, capsys, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda *_: "")
     win = FakeWin(hotkey_ok=False)
-    assert run_resident(cfg, ini_path, win, sesion([])) == 1
+    assert run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=win, session_factory=sesion([])) == 1
     assert "No se pudo registrar el atajo alt+space" in capsys.readouterr().out
     assert "show_window" in win.calls
 
@@ -102,13 +117,13 @@ def test_atajo_ocupado_avisa_y_sale_1(cfg, ini_path, capsys, monkeypatch):
 def test_atajo_invalido_avisa_y_sale_1(cfg, ini_path, capsys, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda *_: "")
     cfg["resident"]["hotkey"] = "alt+nada"
-    assert run_resident(cfg, ini_path, FakeWin(), sesion([])) == 1
+    assert run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=FakeWin(), session_factory=sesion([])) == 1
     assert "Atajo inválido" in capsys.readouterr().out
 
 
 def test_fuente_no_disponible_avisa_y_no_esconde(cfg, ini_path, capsys):
     win = FakeWin(applied_font="Courier New")
-    run_resident(cfg, ini_path, win, sesion([]))
+    run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=win, session_factory=sesion([]))
     out = capsys.readouterr().out
     assert "CaskaydiaCove NFM" in out and "Courier New" in out
     assert "hide_window" not in win.calls
@@ -116,40 +131,40 @@ def test_fuente_no_disponible_avisa_y_no_esconde(cfg, ini_path, capsys):
 
 def test_tema_desconocido_avisa(cfg, ini_path, capsys):
     cfg["resident"]["theme"] = "solarized"
-    run_resident(cfg, ini_path, FakeWin(), sesion([]))
+    run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=FakeWin(), session_factory=sesion([]))
     assert "solarized" in capsys.readouterr().out
 
 
 def test_comando_que_abre_esconde(cfg, ini_path):
     win = FakeWin()
     with patch("launcher.run_command", return_value=0):
-        run_resident(cfg, ini_path, win, sesion(["buscar hola"]))
+        run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=win, session_factory=sesion(["buscar hola"]))
     assert win.calls.count("hide_window") == 2  # arranque + tras el comando
 
 
 def test_comando_que_muestra_no_esconde(cfg, ini_path):
     win = FakeWin()
     with patch("launcher.run_command", return_value=0):
-        run_resident(cfg, ini_path, win, sesion(["deploy dev 1.0"]))
+        run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=win, session_factory=sesion(["deploy dev 1.0"]))
     assert win.calls.count("hide_window") == 1  # solo el del arranque
 
 
 def test_quit_resident_devuelve_0(cfg, ini_path):
     s = sesion(["quit-resident", "nunca"])
-    assert run_resident(cfg, ini_path, FakeWin(), s) == 0
+    assert run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=FakeWin(), session_factory=s) == 0
     assert s.holder["s"].lines == ["nunca"]
 
 
 def test_hotkey_oculta_muestra(cfg, ini_path):
     win = FakeWin()
-    run_resident(cfg, ini_path, win, sesion([lambda: win.listener.on_hotkey()]))
+    run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=win, session_factory=sesion([lambda: win.listener.on_hotkey()]))
     assert win.calls[-1] == "show_window"
 
 
 def test_hotkey_visible_esconde_y_vacia_linea(cfg, ini_path):
     win = FakeWin()
     s = sesion([lambda: win.show_window(), lambda: win.listener.on_hotkey()])
-    run_resident(cfg, ini_path, win, s)
+    run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=win, session_factory=s)
     assert win.calls[-1] == "hide_window"
     s.holder["s"].app.current_buffer.reset.assert_called_once()
 
@@ -165,14 +180,14 @@ def test_hotkey_ignorado_si_hay_comando_en_marcha(cfg, ini_path):
         return 0
 
     with patch("launcher.run_command", side_effect=comando):
-        run_resident(cfg, ini_path, win, sesion(["deploy dev 1.0"]))
+        run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=win, session_factory=sesion(["deploy dev 1.0"]))
     assert marcas["antes"] == marcas["despues"]
 
 
 def test_reload_aplica_comandos_nuevos(cfg, ini_path, capsys):
     ini_path.write_text(ini_path.read_text(encoding="utf-8") + "\n[nuevo]\ntemplate = echo n\n", encoding="utf-8")
     s = sesion(["reload"])
-    run_resident(cfg, ini_path, FakeWin(), s)
+    run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=FakeWin(), session_factory=s)
     assert "Recargado: 8 comandos." in capsys.readouterr().out
     assert "nuevo" in s.holder["s"].completer.cfg["commands"]
 
@@ -180,13 +195,48 @@ def test_reload_aplica_comandos_nuevos(cfg, ini_path, capsys):
 def test_reload_avisa_si_cambia_el_aspecto(cfg, ini_path, capsys):
     ini_path.write_text(ini_path.read_text(encoding="utf-8").replace(
         "[mini-launcher]\n", "[mini-launcher]\nfont_size = 30\n"), encoding="utf-8")
-    run_resident(cfg, ini_path, FakeWin(), sesion(["reload"]))
+    run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=FakeWin(), session_factory=sesion(["reload"]))
     assert "Reinicia" in capsys.readouterr().out
 
 
 def test_reload_con_ini_roto_conserva_config(cfg, ini_path, capsys):
     ini_path.write_text(ini_path.read_text(encoding="utf-8") + "\n[roto]\nmode = raro\ntemplate = x\n", encoding="utf-8")
-    run_resident(cfg, ini_path, FakeWin(), sesion(["reload", "list"]))
+    run_resident(cfg, ini_path, state_path=ini_path.parent / 'st.json', win=FakeWin(), session_factory=sesion(["reload", "list"]))
     out = capsys.readouterr().out
     assert "No se pudo recargar" in out
     assert "deploy" in out.split("No se pudo recargar")[1]
+
+
+def test_arranca_con_rect_y_letra_guardados(cfg, ini_path):
+    st = ini_path.parent / "st.json"
+    save_window_state(st, (1, 2, 800, 300), 28, 22)
+    win = FakeWin()
+    run_resident(cfg, ini_path, state_path=st, win=win, session_factory=sesion([]))
+    assert win.font_px == 28
+    assert win.saved_rect == (1, 2, 800, 300)
+
+
+def test_al_esconder_guarda_rect_y_letra(cfg, ini_path):
+    st = ini_path.parent / "st.json"
+    win = FakeWin()
+    with patch("launcher.run_command", return_value=0):
+        run_resident(cfg, ini_path, state_path=st, win=win,
+                     session_factory=sesion([lambda: win.show_window(), "buscar hola"]))
+    assert load_window_state(st, 22) == ((5, 6, 700, 200), 22)
+
+
+def test_quit_resident_guarda_estado(cfg, ini_path):
+    st = ini_path.parent / "st.json"
+    win = FakeWin()
+    win.font_px = 26
+    run_resident(cfg, ini_path, state_path=st, win=win,
+                 session_factory=sesion([lambda: win.show_window(), "quit-resident"]))
+    assert load_window_state(st, 22)[0] == (5, 6, 700, 200)
+
+
+def test_esconder_al_arrancar_no_pisa_el_rect_guardado(cfg, ini_path):
+    st = ini_path.parent / "st.json"
+    save_window_state(st, (1, 2, 800, 300), 22, 22)
+    win = FakeWin(visible=True)  # conhost recién abierto, en su posición por defecto
+    run_resident(cfg, ini_path, state_path=st, win=win, session_factory=sesion([]))
+    assert win.saved_rect == (1, 2, 800, 300)

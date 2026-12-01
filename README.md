@@ -111,6 +111,8 @@ mini-launcher --uninstall-autostart
 - **Teclas y comandos internos:** `Esc` (o `q`, `exit`) esconde · Alt+Espacio con la ventana visible también la esconde · `reload` vuelve a leer `commands.ini` · `quit-resident` termina el proceso.
 - **Aspecto:** por defecto fuente `CaskaydiaCove NFM` y tema Catppuccin Macchiato. Se configuran en `[mini-launcher]` con `hotkey`, `font`, `font_size`, `theme` y `palette` (véase [docs/configuracion-ini.md](docs/configuracion-ini.md#sección-mini-launcher-opcional)).
 
+La ventana **recuerda su posición, su tamaño y el tamaño de letra** (cámbialo con Ctrl+rueda o desde *Propiedades*) entre usos y entre arranques. Se guardan en `.resident_state.json`, junto al ejecutable. Si cambias `font_size` en el INI, manda el INI. Para volver a los valores por defecto, borra ese fichero.
+
 Si Alt+Espacio está ocupado (por ejemplo por Executor), la ventana lo avisa: cierra el otro programa o elige otro `hotkey`.
 
 ---

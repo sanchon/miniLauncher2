@@ -22,3 +22,4 @@ coverage.lcov
 # Datos de usuario
 .launcher_history
 /.claude/settings.local.json
+.resident_state.json

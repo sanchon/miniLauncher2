@@ -5,6 +5,7 @@ esconder la ventana y el bucle). Las llamadas Win32 están en ``launcher_win32``
 bucle recibe como parámetro ``win`` para poder probarlo con un doble.
 """
 import io
+import json
 import os
 import re
 from contextlib import redirect_stderr, redirect_stdout
@@ -133,6 +134,35 @@ def handle_line(cfg: dict, line: str) -> tuple[str, str]:
     return "show", text
 
 
+STATE_FILE = launcher._APP_DIR / ".resident_state.json"
+
+
+def load_window_state(path: Path, ini_font_size: int) -> tuple[tuple[int, int, int, int] | None, int]:
+    """``(rectángulo, tamaño de letra)`` guardados. Si el ``font_size`` del INI ha
+    cambiado desde que se guardó, manda el del INI."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, ini_font_size
+    rect = data.get("rect")
+    if not (isinstance(rect, list) and len(rect) == 4 and all(isinstance(v, int) for v in rect)):
+        rect = None
+    font_size = data.get("font_size")
+    if data.get("ini_font_size") != ini_font_size or not isinstance(font_size, int):
+        font_size = ini_font_size
+    return (tuple(rect) if rect else None), font_size
+
+
+def save_window_state(path: Path, rect: tuple[int, int, int, int] | None, font_size: int, ini_font_size: int) -> None:
+    previous, _ = load_window_state(path, ini_font_size)
+    rect = rect or previous
+    data = {"rect": list(rect) if rect else None, "font_size": font_size, "ini_font_size": ini_font_size}
+    try:
+        path.write_text(json.dumps(data), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _reset_line(session) -> None:
     """Vacía la línea del prompt; se llama desde el hilo del atajo."""
     app = session.app
@@ -157,13 +187,17 @@ def _reload(state: dict, config_path: Path, session) -> str:
     return text
 
 
-def run_resident(cfg: dict, config_path: Path, win, session_factory=PromptSession) -> int:
+def run_resident(cfg: dict, config_path: Path, win, session_factory=PromptSession,
+                 state_path: Path | None = None) -> int:
     """Bucle del modo residente. ``win`` es ``launcher_win32`` o un doble con sus nombres."""
     settings = cfg["resident"]
+    state_path = state_path or STATE_FILE
+    saved_rect, font_size = load_window_state(state_path, settings["font_size"])
+    win.set_saved_rect(saved_rect)
     win.enable_vt()
     colors, warnings = resolve_palette(settings["theme"], settings["palette"])
     win.apply_palette(colors)
-    applied = win.apply_font(settings["font"], settings["font_size"])
+    applied = win.apply_font(settings["font"], font_size)
     if applied.lower() != settings["font"].lower():
         warnings.append(
             f"La fuente '{settings['font']}' no está disponible (conhost usa '{applied}'). "
@@ -172,11 +206,16 @@ def run_resident(cfg: dict, config_path: Path, win, session_factory=PromptSessio
 
     state: dict = {"cfg": cfg, "busy": False, "session": None}
 
+    def hide() -> None:
+        """Esconde y recuerda posición, tamaño y letra para la próxima vez."""
+        win.hide_window()
+        save_window_state(state_path, win.get_saved_rect(), win.current_font_size(), settings["font_size"])
+
     def on_hotkey() -> None:
         if state["busy"]:
             return
         if win.is_window_visible():
-            win.hide_window()
+            hide()
             if state["session"] is not None:
                 _reset_line(state["session"])
         else:
@@ -200,7 +239,7 @@ def run_resident(cfg: dict, config_path: Path, win, session_factory=PromptSessio
     @bindings.add("c-c")
     def _(event) -> None:
         event.app.current_buffer.reset()
-        win.hide_window()
+        hide()
 
     session = session_factory(
         completer=launcher.LauncherCompleter(cfg),
@@ -217,6 +256,7 @@ def run_resident(cfg: dict, config_path: Path, win, session_factory=PromptSessio
         print("\n".join(warnings))
     else:
         win.hide_window()
+        win.set_saved_rect(saved_rect)  # la posición inicial de conhost no cuenta
 
     while True:
         try:
@@ -232,9 +272,10 @@ def run_resident(cfg: dict, config_path: Path, win, session_factory=PromptSessio
         finally:
             state["busy"] = False
         if action == "quit":
+            hide()
             return 0
         if action == "hide":
-            win.hide_window()
+            hide()
             continue
         if action == "reload":
             text = _reload(state, config_path, session)

@@ -40,3 +40,15 @@ def test_create_shortcut_crea_lnk(tmp_path):
 
 def test_startup_folder_termina_en_startup():
     assert startup_folder().name == "Startup"
+
+
+def test_current_font_size_tras_apply_font():
+    launcher_win32.apply_font("Consolas", 18)
+    assert isinstance(launcher_win32.current_font_size(), int)
+
+
+def test_saved_rect_ida_y_vuelta():
+    launcher_win32.set_saved_rect((10, 20, 900, 320))
+    assert launcher_win32.get_saved_rect() == (10, 20, 900, 320)
+    launcher_win32.set_saved_rect(None)
+    assert launcher_win32.get_saved_rect() is None
