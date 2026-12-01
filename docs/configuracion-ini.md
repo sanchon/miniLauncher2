@@ -31,6 +31,11 @@ Configuración **global** que no corresponde a ningún comando. Define el navega
 | `browser_executable` | No | Ruta o nombre en `PATH` del navegador a usar cuando un comando `browser` no define su propio `executable` y quieres forzar un navegador concreto. Si está **vacío**, los comandos `browser` usan el navegador predeterminado del sistema (`webbrowser.open`). |
 | `browser_arguments` | No | Línea de argumentos para ese navegador. Usa el marcador **`{url}`** para la URL final (ya construida a partir del `template` y los parámetros). Si está vacío y sí hay `browser_executable` (global o en el comando), se invoca `[ejecutable, url]` sin argumentos intermedios. |
 | `shortcuts_dir` | No | **Solo Windows.** Una o varias carpetas (separadas por **coma** o **salto de línea**) cuyos accesos directos `*.lnk` se indexan al arrancar como comandos `mode = open`. En otros sistemas se ignora. Véase [Indexado de accesos directos](#indexado-de-accesos-directos-windows). |
+| `hotkey` | No | **Solo modo residente (Windows).** Atajo global que muestra/esconde la ventana. Formato `mod+mod+tecla` con modificadores `ctrl`, `alt`, `shift`, `win` y una tecla (`space`, `enter`, `tab`, `a`–`z`, `0`–`9`, `f1`–`f24`). Por defecto `alt+space`. Con teclado español evita `ctrl+alt+…`: Windows lo trata como AltGr y puede no dispararse. |
+| `font` | No | **Solo modo residente.** Fuente de la consola. Debe ser el **nombre corto** que ve Windows (GDI): p. ej. `CaskaydiaCove NFM`, no `CaskaydiaCove Nerd Font Mono`. Si no se encuentra, la consola usa otra y se muestra un aviso. Por defecto `CaskaydiaCove NFM`. |
+| `font_size` | No | **Solo modo residente.** Alto de la fuente en píxeles (entero). Por defecto `22`. |
+| `theme` | No | **Solo modo residente.** Tema de colores. Incluido: `catppuccin-macchiato` (por defecto). Un tema desconocido muestra un aviso y usa el predeterminado. |
+| `palette` | No | **Solo modo residente.** 16 colores `#RRGGBB` separados por comas, en el orden de la tabla de la consola (0 = fondo, 7 = texto). Si está definida y es válida, sustituye a `theme`. |
 
 **Prioridad** respecto a un comando `mode = browser`:
 
@@ -150,6 +155,12 @@ Si pones un `mode` distinto de estos cuatro, la carga del INI **falla**.
 Si vale `1`, `true`, `yes` u `on` (sin distinguir mayúsculas), el proceso hijo se **arranca y no se espera** a que termine: el launcher vuelve al instante con código de salida `0` si el arranque fue correcto (el código de salida del hijo no se refleja). Los descriptores estándar del hijo van a `os.devnull`; en Windows se usan banderas de proceso desvinculadas de la consola; en Unix, `start_new_session=True`. Un hilo en segundo plano hace `wait()` sobre el hijo para evitar procesos zombi y fugas de handles.
 
 Si omites `detach` o es falso, **`exec` espera** al proceso y devuelve su código de salida.
+
+---
+
+### `keep_open` (opcional, solo modo residente)
+
+Decide si la ventana del [modo residente](../README.md#modo-residente-windows) se queda visible tras ejecutar el comando con éxito. Por defecto depende del modo: los comandos que **abren algo** (`browser`, `open`, accesos directos y `exec` con `detach`) esconden la ventana; los que **muestran algo** (`shell` y `exec` sin `detach`) la dejan visible con su salida. `keep_open = true` fuerza a dejarla visible y `keep_open = false` a esconderla. Si el comando falla, la ventana siempre queda visible con el error.
 
 ---
 
@@ -363,6 +374,9 @@ Evita caracteres ambiguos en los **valores** de listas separadas por comas si es
 | `browser_executable` | No | Navegador por defecto para `mode = browser` (vacío = sistema). |
 | `browser_arguments` | No | Argumentos con `{url}`; vacío = `[exe, url]`. |
 | `shortcuts_dir` | No | Solo Windows: carpeta(s) de `.lnk` a indexar como comandos `open` (coma o salto de línea). |
+| `hotkey` | No | Modo residente: atajo global (`alt+space`). |
+| `font` / `font_size` | No | Modo residente: fuente (nombre corto GDI) y alto en px (`CaskaydiaCove NFM`, `22`). |
+| `theme` / `palette` | No | Modo residente: tema (`catppuccin-macchiato`) o 16 colores propios. |
 
 ### Sección de cada comando
 
@@ -374,6 +388,7 @@ Evita caracteres ambiguos en los **valores** de listas separadas por comas si es
 | `executable` | Sí si `exec`; opcional si `browser` | Proceso a lanzar; en `browser` sustituye al navegador del sistema si está definido (o el de `[mini-launcher]`). |
 | `arguments` | No | `exec`: argumentos con `{param}`. `browser`: con `{url}` y opcionalmente `{param}`. |
 | `detach` | No | Solo `exec`: `true`/`yes`/… = no esperar al proceso. |
+| `keep_open` | No | Modo residente: `true` deja la ventana visible tras ejecutar, `false` la esconde. |
 | `params` | No* | Lista de parámetros separada por comas. |
 | `required` | No | Subconjunto obligatorio separado por comas. |
 | `param.choices` | No | Valores permitidos para `param`. |

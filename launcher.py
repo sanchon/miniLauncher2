@@ -54,6 +54,14 @@ def ensure_bundled_files_beside_executable() -> None:
                 pass
 ALLOWED_MODES = {"shell", "open", "browser", "exec"}
 RESERVED_CONFIG_SECTIONS = frozenset({"mini-launcher"})
+# Valores por defecto del modo residente (claves de [mini-launcher]).
+RESIDENT_DEFAULTS = {
+    "hotkey": "alt+space",
+    "font": "CaskaydiaCove NFM",
+    "font_size": 22,
+    "theme": "catppuccin-macchiato",
+    "palette": "",
+}
 
 _BANNER = """\
 ╔═════════════════════════════════════════╗
@@ -435,6 +443,7 @@ def index_shortcut_commands(shortcuts_dirs: list[str]) -> dict[str, dict]:
                 "executable": "",
                 "arguments": "",
                 "detach": False,
+                "keep_open": None,
                 "shortcut": True,
             }
     return commands
@@ -451,6 +460,7 @@ def load_config(config_path: Path) -> dict:
         raise ValueError("La configuración INI debe tener al menos una sección de comando.")
 
     defaults = {"browser_executable": "", "browser_arguments": ""}
+    resident = dict(RESIDENT_DEFAULTS)
     shortcuts_dirs: list[str] = []
     if parser.has_section("mini-launcher"):
         ml = parser["mini-launcher"]
@@ -458,6 +468,16 @@ def load_config(config_path: Path) -> dict:
         defaults["browser_arguments"] = ml.get("browser_arguments", "").strip()
         raw_dirs = ml.get("shortcuts_dir", "")
         shortcuts_dirs = [x.strip() for x in re.split(r"[\n,]", raw_dirs) if x.strip()]
+        for key in ("hotkey", "font", "theme", "palette"):
+            resident[key] = ml.get(key, resident[key]).strip() or resident[key]
+        raw_size = ml.get("font_size", "").strip()
+        if raw_size:
+            try:
+                resident["font_size"] = int(raw_size)
+            except ValueError:
+                raise ValueError(
+                    f"[mini-launcher] font_size debe ser un número entero de píxeles: '{raw_size}'."
+                ) from None
 
     commands: dict[str, dict] = {}
     for cmd_name in parser.sections():
@@ -515,6 +535,17 @@ def load_config(config_path: Path) -> dict:
         detach_line = sec.get("detach", "").strip().lower()
         detach = detach_line in ("1", "true", "yes", "on")
 
+        keep_open_line = sec.get("keep_open", "").strip().lower()
+        keep_open: bool | None = None
+        if keep_open_line in ("1", "true", "yes", "on"):
+            keep_open = True
+        elif keep_open_line in ("0", "false", "no", "off"):
+            keep_open = False
+        elif keep_open_line:
+            raise ValueError(
+                f"La sección '{cmd_name}' tiene keep_open inválido '{keep_open_line}'. Usa true o false."
+            )
+
         if mode == "exec":
             if not executable_line:
                 raise ValueError(
@@ -533,6 +564,7 @@ def load_config(config_path: Path) -> dict:
             "executable": executable_line,
             "arguments": arguments_line,
             "detach": detach if mode == "exec" else False,
+            "keep_open": keep_open,
         }
 
     # Indexa accesos directos de Windows (.lnk) como comandos mode=open.
@@ -546,7 +578,7 @@ def load_config(config_path: Path) -> dict:
             "(una sección distinta de [mini-launcher])."
         )
 
-    return {"commands": commands, "defaults": defaults}
+    return {"commands": commands, "defaults": defaults, "resident": resident}
 
 
 def list_command_names(cfg: dict, include_shortcuts: bool = True) -> list[str]:
