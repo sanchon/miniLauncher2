@@ -35,6 +35,7 @@ SWP_SHOWWINDOW = 0x0040
 ERROR_ALREADY_EXISTS = 183
 EVENT_MODIFY_STATE = 0x0002
 INFINITE = 0xFFFFFFFF
+ASFW_ANY = wintypes.DWORD(-1 & 0xFFFFFFFF)
 WINDOW_WIDTH, WINDOW_HEIGHT = 900, 320
 
 
@@ -182,6 +183,9 @@ class InstanceGuard:
         return ctypes.get_last_error() != ERROR_ALREADY_EXISTS
 
     def notify_first(self) -> None:
+        # Quien acaba de lanzarnos tiene el foco: lo cedemos para que la primera
+        # instancia pueda traer su ventana al frente.
+        user32.AllowSetForegroundWindow(ASFW_ANY)
         handle = kernel32.OpenEventW(EVENT_MODIFY_STATE, False, self._event_name)
         if handle:
             kernel32.SetEvent(handle)

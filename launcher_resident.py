@@ -7,7 +7,11 @@ bucle recibe como parámetro ``win`` para poder probarlo con un doble.
 import io
 import re
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 
+from prompt_toolkit import PromptSession
+from prompt_toolkit.history import FileHistory
+from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.styles import Style
 
 import launcher
@@ -126,3 +130,112 @@ def handle_line(cfg: dict, line: str) -> tuple[str, str]:
     if stripped in {"help", "?"}:
         text += RESIDENT_HELP
     return "show", text
+
+
+def _reset_line(session) -> None:
+    """Vacía la línea del prompt; se llama desde el hilo del atajo."""
+    app = session.app
+    loop = getattr(app, "loop", None)
+    if loop is not None and loop.is_running():
+        loop.call_soon_threadsafe(app.current_buffer.reset)
+    else:
+        app.current_buffer.reset()
+
+
+def _reload(state: dict, config_path: Path, session) -> str:
+    try:
+        new_cfg = launcher.load_config(config_path)
+    except (FileNotFoundError, ValueError) as exc:
+        return f"No se pudo recargar: {exc}\n"
+    look_changed = new_cfg["resident"] != state["cfg"]["resident"]
+    state["cfg"] = new_cfg
+    session.completer = launcher.LauncherCompleter(new_cfg)
+    text = f"Recargado: {len(new_cfg['commands'])} comandos.\n"
+    if look_changed:
+        text += "Reinicia para aplicar cambios de atajo, fuente o tema.\n"
+    return text
+
+
+def run_resident(cfg: dict, config_path: Path, win, session_factory=PromptSession) -> int:
+    """Bucle del modo residente. ``win`` es ``launcher_win32`` o un doble con sus nombres."""
+    settings = cfg["resident"]
+    win.enable_vt()
+    colors, warnings = resolve_palette(settings["theme"], settings["palette"])
+    win.apply_palette(colors)
+    applied = win.apply_font(settings["font"], settings["font_size"])
+    if applied.lower() != settings["font"].lower():
+        warnings.append(
+            f"La fuente '{settings['font']}' no está disponible (conhost usa '{applied}'). "
+            "Usa el nombre corto, p. ej. 'CaskaydiaCove NFM'."
+        )
+
+    state: dict = {"cfg": cfg, "busy": False, "session": None}
+
+    def on_hotkey() -> None:
+        if state["busy"]:
+            return
+        if win.is_window_visible():
+            win.hide_window()
+            if state["session"] is not None:
+                _reset_line(state["session"])
+        else:
+            win.show_window()
+
+    try:
+        mods, vk = parse_hotkey(settings["hotkey"])
+        registered = win.HotkeyListener(mods, vk, on_hotkey).start()
+        reason = "¿lo usa otro programa (p. ej. Executor)?"
+    except ValueError as exc:
+        registered, reason = False, str(exc)
+    if not registered:
+        win.show_window()
+        print(f"No se pudo registrar el atajo {settings['hotkey']}: {reason}")
+        input("Pulsa Enter para salir.")
+        return 1
+
+    bindings = KeyBindings()
+
+    @bindings.add("escape", eager=True)
+    @bindings.add("c-c")
+    def _(event) -> None:
+        event.app.current_buffer.reset()
+        win.hide_window()
+
+    session = session_factory(
+        completer=launcher.LauncherCompleter(cfg),
+        history=FileHistory(str(launcher.DEFAULT_HISTORY)),
+        bottom_toolbar=lambda: launcher._make_positional_toolbar(state["cfg"])(),
+        key_bindings=bindings,
+        style=palette_style(colors),
+    )
+    state["session"] = session
+
+    launcher.click.clear()
+    if warnings:
+        win.show_window()
+        print("\n".join(warnings))
+    else:
+        win.hide_window()
+
+    while True:
+        try:
+            line = session.prompt("l> ")
+        except KeyboardInterrupt:
+            continue
+        except EOFError:
+            return 0
+        launcher.click.clear()
+        state["busy"] = True
+        try:
+            action, text = handle_line(state["cfg"], line)
+        finally:
+            state["busy"] = False
+        if action == "quit":
+            return 0
+        if action == "hide":
+            win.hide_window()
+            continue
+        if action == "reload":
+            text = _reload(state, config_path, session)
+        if text:
+            print(text, end="" if text.endswith("\n") else "\n")
