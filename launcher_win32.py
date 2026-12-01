@@ -37,6 +37,7 @@ EVENT_MODIFY_STATE = 0x0002
 INFINITE = 0xFFFFFFFF
 ASFW_ANY = wintypes.DWORD(-1 & 0xFFFFFFFF)
 WINDOW_WIDTH, WINDOW_HEIGHT = 900, 320
+CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 
 class COORD(ctypes.Structure):
@@ -81,7 +82,15 @@ def has_own_console_window() -> bool:
 
 def relaunch_in_conhost(argv: list[str]) -> None:
     conhost = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "conhost.exe"
-    subprocess.Popen([str(conhost), *argv])
+    # Sin esto, un .exe --onefile relanzado reutiliza la carpeta temporal del original,
+    # que se borra cuando este termina.
+    env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    flags = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        # Que no muera con la pestaña de Windows Terminal desde la que se lanzó.
+        subprocess.Popen([str(conhost), *argv], env=env, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB)
+    except OSError:
+        subprocess.Popen([str(conhost), *argv], env=env, creationflags=flags)
 
 
 def enable_vt() -> None:
