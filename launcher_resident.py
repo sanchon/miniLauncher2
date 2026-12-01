@@ -1,0 +1,128 @@
+"""Modo residente (Windows): ventana de consola que se muestra con un atajo global.
+
+Aquí vive la lógica que no depende del sistema operativo (atajo, paletas, decisión de
+esconder la ventana y el bucle). Las llamadas Win32 están en ``launcher_win32``, que el
+bucle recibe como parámetro ``win`` para poder probarlo con un doble.
+"""
+import io
+import re
+from contextlib import redirect_stderr, redirect_stdout
+
+from prompt_toolkit.styles import Style
+
+import launcher
+
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN = 0x1, 0x2, 0x4, 0x8
+_MODIFIERS = {"alt": MOD_ALT, "ctrl": MOD_CONTROL, "shift": MOD_SHIFT, "win": MOD_WIN}
+_NAMED_KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09}
+
+DEFAULT_THEME = "catppuccin-macchiato"
+# Orden de la tabla de colores de conhost: 0 = fondo, 7 = texto por defecto.
+THEMES: dict[str, list[str]] = {
+    "catppuccin-macchiato": [
+        "#24273A", "#8AADF4", "#A6DA95", "#8BD5CA", "#ED8796", "#F5BDE6", "#EED49F", "#CAD3F5",
+        "#5B6078", "#8AADF4", "#A6DA95", "#8BD5CA", "#ED8796", "#F5BDE6", "#EED49F", "#A5ADCB",
+    ],
+}
+
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+RESIDENT_HELP = (
+    "Modo residente:\n"
+    "  Esc / q / exit       esconde la ventana\n"
+    "  reload               vuelve a leer el INI\n"
+    "  quit-resident        termina el proceso residente\n"
+)
+
+
+def parse_hotkey(spec: str) -> tuple[int, int]:
+    """Convierte ``"alt+space"`` en ``(modificadores, código de tecla virtual)``."""
+    mods = 0
+    key: int | None = None
+    tokens = [t.strip().lower() for t in spec.split("+")]
+    for token in tokens:
+        if token in _MODIFIERS:
+            mods |= _MODIFIERS[token]
+            continue
+        if key is not None:
+            raise ValueError(f"Atajo inválido: '{spec}' (más de una tecla).")
+        if token in _NAMED_KEYS:
+            key = _NAMED_KEYS[token]
+        elif len(token) == 1 and token.isascii() and token.isalnum():
+            key = ord(token.upper())
+        elif re.fullmatch(r"f([1-9]|1[0-9]|2[0-4])", token):
+            key = 0x70 + int(token[1:]) - 1
+        else:
+            raise ValueError(f"Atajo inválido: '{spec}' (tecla desconocida '{token}').")
+    if key is None:
+        raise ValueError(f"Atajo inválido: '{spec}' (falta la tecla).")
+    return mods, key
+
+
+def resolve_palette(theme: str, palette: str) -> tuple[list[str], list[str]]:
+    """Devuelve los 16 colores a aplicar y los avisos para el usuario."""
+    warnings: list[str] = []
+    if palette.strip():
+        colors = [c.strip() for c in palette.split(",") if c.strip()]
+        if len(colors) == 16 and all(_HEX_COLOR.match(c) for c in colors):
+            return [c.upper() for c in colors], warnings
+        warnings.append("palette debe tener 16 colores #RRGGBB separados por comas; se usa el tema.")
+    if theme not in THEMES:
+        warnings.append(f"Tema desconocido '{theme}'; se usa '{DEFAULT_THEME}'.")
+        theme = DEFAULT_THEME
+    return list(THEMES[theme]), warnings
+
+
+def palette_style(colors: list[str]) -> Style:
+    """Estilo de prompt_toolkit para que menú de completado y barra casen con la paleta."""
+    return Style.from_dict({
+        "completion-menu": f"bg:{colors[8]} {colors[7]}",
+        "completion-menu.completion.current": f"bg:{colors[1]} {colors[0]}",
+        "bottom-toolbar": f"noreverse bg:{colors[8]} {colors[7]}",
+    })
+
+
+def hides_after_success(cmd_info: dict) -> bool:
+    """¿Se esconde la ventana cuando el comando termina bien?"""
+    keep_open = cmd_info.get("keep_open")
+    if keep_open is not None:
+        return not keep_open
+    mode = cmd_info.get("mode", "shell")
+    if mode in ("browser", "open"):
+        return True
+    return mode == "exec" and bool(cmd_info.get("detach"))
+
+
+_HIDE_WORDS = {"q", "exit", "quit"}
+_INTERNAL_WORDS = _HIDE_WORDS | {"quit-resident", "reload", "list", "help", "?", "clear"}
+
+
+def handle_line(cfg: dict, line: str) -> tuple[str, str]:
+    """Procesa una línea del prompt residente: ``(acción, texto)``.
+
+    Acciones: ``hide``, ``show`` (dejar visible el texto), ``quit`` y ``reload``.
+    No limpia la pantalla: la salida de los subprocesos va directa a la consola.
+    """
+    stripped = line.strip()
+    if stripped in _HIDE_WORDS:
+        return "hide", ""
+    if stripped == "quit-resident":
+        return "quit", ""
+    if stripped == "reload":
+        return "reload", ""
+
+    parts = launcher.split_cli_line(stripped) if stripped else []
+    if parts and parts[0] not in _INTERNAL_WORDS and parts[0] in cfg["commands"]:
+        buf = io.StringIO()
+        with redirect_stdout(buf), redirect_stderr(buf):
+            code = launcher.run_command(cfg, parts[0], parts[1:])
+        if code != 0:
+            return "show", buf.getvalue()
+        if hides_after_success(cfg["commands"][parts[0]]):
+            return "hide", ""
+        return "show", ""
+
+    _, text = launcher.run_interactive_line(cfg, stripped)
+    if stripped in {"help", "?"}:
+        text += RESIDENT_HELP
+    return "show", text

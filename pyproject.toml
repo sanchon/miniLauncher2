@@ -25,4 +25,4 @@ addopts = "--cov=launcher --cov-report=lcov --cov-report=term-missing"
 mini-launcher = "launcher:main"
 
 [tool.setuptools]
-py-modules = ["launcher"]
+py-modules = ["launcher", "launcher_resident", "launcher_win32"]
