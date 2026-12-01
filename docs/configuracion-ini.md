@@ -30,7 +30,7 @@ Configuración **global** que no corresponde a ningún comando. Define el navega
 |--------|-------------|-------------|
 | `browser_executable` | No | Ruta o nombre en `PATH` del navegador a usar cuando un comando `browser` no define su propio `executable` y quieres forzar un navegador concreto. Si está **vacío**, los comandos `browser` usan el navegador predeterminado del sistema (`webbrowser.open`). |
 | `browser_arguments` | No | Línea de argumentos para ese navegador. Usa el marcador **`{url}`** para la URL final (ya construida a partir del `template` y los parámetros). Si está vacío y sí hay `browser_executable` (global o en el comando), se invoca `[ejecutable, url]` sin argumentos intermedios. |
-| `shortcuts_dir` | No | **Solo Windows.** Una o varias carpetas (separadas por **coma** o **salto de línea**) cuyos accesos directos `*.lnk` se indexan al arrancar como comandos `mode = open`. En otros sistemas se ignora. Véase [Indexado de accesos directos](#indexado-de-accesos-directos-windows). |
+| `shortcuts_dir` | No | **Solo Windows.** Una o varias carpetas (separadas por **coma** o **salto de línea**) cuyos accesos directos `*.lnk` y scripts `*.cmd` / `*.bat` se indexan al arrancar como comandos `mode = open`. En otros sistemas se ignora. Véase [Indexado de accesos directos](#indexado-de-accesos-directos-windows). |
 | `hotkey` | No | **Solo modo residente (Windows).** Atajo global que muestra/esconde la ventana. Formato `mod+mod+tecla` con modificadores `ctrl`, `alt`, `shift`, `win` y una tecla (`space`, `enter`, `tab`, `a`–`z`, `0`–`9`, `f1`–`f24`). Por defecto `alt+space`. Con teclado español evita `ctrl+alt+…`: Windows lo trata como AltGr y puede no dispararse. |
 | `font` | No | **Solo modo residente.** Fuente de la consola. Debe ser el **nombre corto** que ve Windows (GDI): p. ej. `CaskaydiaCove NFM`, no `CaskaydiaCove Nerd Font Mono`. Si no se encuentra, la consola usa otra y se muestra un aviso. Por defecto `CaskaydiaCove NFM`. |
 | `font_size` | No | **Solo modo residente.** Alto de la fuente en píxeles (entero). Por defecto `22`. |
@@ -58,7 +58,7 @@ browser_arguments = {url}
 
 ## Indexado de accesos directos (Windows)
 
-En Windows, la clave **`shortcuts_dir`** de `[mini-launcher]` permite convertir una carpeta de accesos directos (`.lnk`) en comandos invocables, **sin declararlos uno a uno**. Al cargar la configuración, cada `*.lnk` de la(s) carpeta(s) indicada(s) se registra como un comando con **`mode = open`** (se lanza con `os.startfile`, igual que un doble clic: resuelve destino, argumentos, directorio de trabajo e icono).
+En Windows, la clave **`shortcuts_dir`** de `[mini-launcher]` permite convertir una carpeta de accesos directos (`.lnk`) y scripts (`.cmd`, `.bat`) en comandos invocables, **sin declararlos uno a uno**, como hacen lanzadores tipo Executor. Al cargar la configuración, cada uno de esos ficheros de la(s) carpeta(s) indicada(s) se registra como un comando con **`mode = open`** (se lanza con `os.startfile`, igual que un doble clic: un `.lnk` resuelve destino, argumentos, directorio de trabajo e icono; un script se ejecuta en su propia ventana de consola).
 
 ```ini
 [mini-launcher]
@@ -75,12 +75,13 @@ shortcuts_dir = C:\Users\TU_USUARIO\Desktop\Accesos Directos,
 
 **Reglas:**
 
-- **Nombre del comando:** se deriva del nombre del fichero en **minúsculas-con-guiones** (sin acentos): `Google Chrome.lnk` → `google-chrome`; `SOAP UI 2020.lnk` → `soap-ui-2020`; `Reconexion_Unidades.lnk` → `reconexion-unidades`.
+- **Nombre del comando:** se deriva del nombre del fichero en **minúsculas-con-guiones** (sin acentos): `Google Chrome.lnk` → `google-chrome`; `SOAP UI 2020.lnk` → `soap-ui-2020`; `Reconexion_Unidades.lnk` → `reconexion-unidades`; `db.cmd` → `db`.
 - **Prioridad:** si un acceso directo genera un nombre que **ya existe** como comando del INI, gana el definido a mano (el `.lnk` se ignora).
-- **Colisiones entre `.lnk`:** si dos accesos directos producen el mismo nombre, al segundo se le añade un sufijo `-2`, `-3`, …
-- **Solo se exploran ficheros `*.lnk`** del primer nivel de cada carpeta (no recursivo).
+- **Colisiones entre ficheros indexados:** si dos ficheros producen el mismo nombre (p. ej. `chrome.cmd` y `chrome.lnk`), al segundo se le añade un sufijo `-2`, `-3`, …
+- **Solo se exploran ficheros `*.lnk`, `*.cmd` y `*.bat`** (sin distinguir mayúsculas) del primer nivel de cada carpeta (no recursivo).
+- **Scripts que solo arrancan un programa** (p. ej. un `.cmd` que hace `start`) muestran un instante su consola. Si molesta, defínelo a mano en el INI con `mode = exec`, `executable = cmd.exe`, `arguments = /c "ruta\al\script.cmd"` y `detach = true`: gana el del INI.
 - **Multiplataforma:** la clave solo tiene efecto en Windows; en Linux/macOS se ignora (no se generan comandos).
-- Los comandos generados aparecen en `mini-launcher --list`, en el autocompletado y en la shell interactiva como cualquier otro.
+- Los comandos generados aparecen en el autocompletado y se ejecutan como cualquier otro, pero no se listan en `mini-launcher --list` ni en `list`.
 
 ---
 
@@ -373,7 +374,7 @@ Evita caracteres ambiguos en los **valores** de listas separadas por comas si es
 |-------|-------------|-------------------|
 | `browser_executable` | No | Navegador por defecto para `mode = browser` (vacío = sistema). |
 | `browser_arguments` | No | Argumentos con `{url}`; vacío = `[exe, url]`. |
-| `shortcuts_dir` | No | Solo Windows: carpeta(s) de `.lnk` a indexar como comandos `open` (coma o salto de línea). |
+| `shortcuts_dir` | No | Solo Windows: carpeta(s) de `.lnk`, `.cmd` y `.bat` a indexar como comandos `open` (coma o salto de línea). |
 | `hotkey` | No | Modo residente: atajo global (`alt+space`). |
 | `font` / `font_size` | No | Modo residente: fuente (nombre corto GDI) y alto en px (`CaskaydiaCove NFM`, `22`). |
 | `theme` / `palette` | No | Modo residente: tema (`catppuccin-macchiato`) o 16 colores propios. |

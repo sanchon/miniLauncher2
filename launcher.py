@@ -406,15 +406,19 @@ def slugify_shortcut_name(stem: str) -> str:
     return re.sub(r"-{2,}", "-", slug).strip("-")
 
 
-def index_shortcut_commands(shortcuts_dirs: list[str]) -> dict[str, dict]:
-    """Indexa los accesos directos ``*.lnk`` de cada carpeta como comandos ``mode=open``.
+SHORTCUT_EXTENSIONS = (".lnk", ".cmd", ".bat")
 
-    Solo tiene efecto en Windows: ``os.startfile`` lanza el ``.lnk`` exactamente
-    como un doble clic (resuelve destino, argumentos y directorio de trabajo).
-    En otros sistemas devuelve un diccionario vacío.
+
+def index_shortcut_commands(shortcuts_dirs: list[str], windows: bool | None = None) -> dict[str, dict]:
+    """Indexa los accesos directos y scripts (``.lnk``, ``.cmd``, ``.bat``) de cada carpeta
+    como comandos ``mode=open``.
+
+    Solo tiene efecto en Windows: ``os.startfile`` los lanza exactamente como un
+    doble clic (un ``.lnk`` resuelve destino, argumentos y directorio de trabajo;
+    un script abre su propia consola). En otros sistemas devuelve un diccionario vacío.
     """
     commands: dict[str, dict] = {}
-    if os.name != "nt":
+    if not (os.name == "nt" if windows is None else windows):
         return commands
     used: set[str] = set()
     for raw_dir in shortcuts_dirs:
@@ -424,7 +428,8 @@ def index_shortcut_commands(shortcuts_dirs: list[str]) -> dict[str, dict]:
         base = Path(os.path.expanduser(os.path.expandvars(spec)))
         if not base.is_dir():
             continue
-        for lnk in sorted(base.glob("*.lnk"), key=lambda p: p.name.lower()):
+        entries = [p for p in base.iterdir() if p.is_file() and p.suffix.lower() in SHORTCUT_EXTENSIONS]
+        for lnk in sorted(entries, key=lambda p: p.name.lower()):
             slug = slugify_shortcut_name(lnk.stem)
             if not slug:
                 continue
@@ -436,7 +441,9 @@ def index_shortcut_commands(shortcuts_dirs: list[str]) -> dict[str, dict]:
             used.add(name)
             commands[name] = {
                 "template": str(lnk.resolve()),
-                "description": f"Acceso directo: {lnk.stem}",
+                "description": (
+                    f"Acceso directo: {lnk.stem}" if lnk.suffix.lower() == ".lnk" else f"Script: {lnk.name}"
+                ),
                 "param_order": [],
                 "mode": "open",
                 "params": {},
