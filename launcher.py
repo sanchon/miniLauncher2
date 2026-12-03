@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import configparser
 import io
+import itertools
 import os
 import re
 import shlex
@@ -17,10 +18,13 @@ from urllib.parse import quote_plus
 import click
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import get_app
-from prompt_toolkit.completion import Completer, Completion, PathCompleter
+from prompt_toolkit.completion import CompleteEvent, Completer, Completion, PathCompleter
 from prompt_toolkit.document import Document
+from prompt_toolkit.enums import DEFAULT_BUFFER
+from prompt_toolkit.filters import has_focus
 from prompt_toolkit.formatted_text import FormattedText
 from prompt_toolkit.history import FileHistory
+from prompt_toolkit.key_binding import KeyBindings
 
 
 def application_directory() -> Path:
@@ -1052,6 +1056,33 @@ class LauncherCompleter(Completer):
                 yield Completion(candidate, start_position=-len(current))
 
 
+def apply_unique_completion(buffer) -> None:
+    """Aplica la sugerencia como haría Tab, pero sólo si hay una única para la palabra a medias.
+
+    No toca la línea si está vacía, termina en espacio o ya hay una opción elegida en el menú.
+    """
+    text = buffer.document.text_before_cursor
+    if not text or text[-1].isspace() or buffer.completer is None:
+        return
+    if buffer.complete_state is not None and buffer.complete_state.current_completion is not None:
+        return
+    completions = list(itertools.islice(buffer.completer.get_completions(buffer.document, CompleteEvent()), 2))
+    if len(completions) == 1:
+        buffer.apply_completion(completions[0])
+
+
+def accept_with_unique_completion_bindings() -> KeyBindings:
+    """Enter autocompleta la sugerencia única (si la hay) y ejecuta la línea."""
+    bindings = KeyBindings()
+
+    @bindings.add("enter", filter=has_focus(DEFAULT_BUFFER))
+    def _(event) -> None:
+        apply_unique_completion(event.current_buffer)
+        event.current_buffer.validate_and_handle()
+
+    return bindings
+
+
 def _make_positional_toolbar(cfg: dict):
     """Devuelve un callable para ``bottom_toolbar`` que muestra el orden de parámetros
     cuando el usuario escribe en modo posicional (sin ``--``)."""
@@ -1241,6 +1272,7 @@ def run_interactive_shell(cfg: dict) -> int:
             completer=LauncherCompleter(cfg),
             history=FileHistory(str(DEFAULT_HISTORY)),
             bottom_toolbar=_make_positional_toolbar(cfg),
+            key_bindings=accept_with_unique_completion_bindings(),
         )
     click.clear()
     click.echo(_BANNER)

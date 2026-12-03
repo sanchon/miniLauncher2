@@ -13,7 +13,7 @@ from pathlib import Path
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.history import FileHistory
-from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
 from prompt_toolkit.styles import Style
 
 import launcher
@@ -245,7 +245,7 @@ def run_resident(cfg: dict, config_path: Path, win, session_factory=PromptSessio
         completer=launcher.LauncherCompleter(cfg),
         history=FileHistory(str(launcher.DEFAULT_HISTORY)),
         bottom_toolbar=lambda: launcher._make_positional_toolbar(state["cfg"])(),
-        key_bindings=bindings,
+        key_bindings=merge_key_bindings([launcher.accept_with_unique_completion_bindings(), bindings]),
         style=palette_style(colors),
     )
     state["session"] = session

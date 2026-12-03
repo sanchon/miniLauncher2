@@ -333,3 +333,56 @@ class TestLauncherCompleter:
         completer._path_completer.get_completions = mock_sub
         list(completer.get_completions(doc, None))
         mock_sub.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# apply_unique_completion (Enter autocompleta si sólo hay una sugerencia)
+# ---------------------------------------------------------------------------
+
+class TestApplyUniqueCompletion:
+
+    def _buffer(self, cfg, text):
+        from prompt_toolkit.buffer import Buffer
+        from prompt_toolkit.document import Document
+        return Buffer(completer=LauncherCompleter(cfg), document=Document(text, len(text)))
+
+    def test_una_sugerencia_se_completa(self, cfg):
+        from launcher import apply_unique_completion
+        buf = self._buffer(cfg, "dep")
+        apply_unique_completion(buf)
+        assert buf.text == "deploy"
+
+    def test_varias_sugerencias_no_cambia(self, cfg):
+        from launcher import apply_unique_completion
+        buf = self._buffer(cfg, "bus")
+        apply_unique_completion(buf)
+        assert buf.text == "bus"
+
+    def test_valor_de_parametro_unico_se_completa(self, cfg):
+        from launcher import apply_unique_completion
+        buf = self._buffer(cfg, "deploy d")
+        apply_unique_completion(buf)
+        assert buf.text == "deploy dev"
+
+    def test_linea_terminada_en_espacio_no_cambia(self, cfg):
+        from launcher import apply_unique_completion
+        buf = self._buffer(cfg, "git_log ")
+        apply_unique_completion(buf)
+        assert buf.text == "git_log "
+
+    def test_linea_vacia_no_cambia(self, cfg):
+        from launcher import apply_unique_completion
+        buf = self._buffer(cfg, "")
+        apply_unique_completion(buf)
+        assert buf.text == ""
+
+    def test_respeta_la_seleccion_del_menu(self, cfg):
+        from prompt_toolkit.buffer import CompletionState
+        from launcher import apply_unique_completion
+        buf = self._buffer(cfg, "buscar_c")
+        original = buf.document
+        selected = list(buf.completer.get_completions(original, None))[0]
+        buf.complete_state = CompletionState(original, [selected], complete_index=0)
+        apply_unique_completion(buf)
+        assert buf.complete_state is not None
+        assert buf.text == "buscar_c"
